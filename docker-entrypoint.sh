@@ -14,6 +14,18 @@ if [ "$UPDATER_ENABLED" = "false" ] || [ "$UPDATER_ENABLED" = "0" ]; then
   exec "$@"
 fi
 
+# After a host reboot the container can start before DNS works, so wait up
+# to 60s. If it never comes up, skip: the 24h updater catches up later.
+# Each lookup is capped at 3s because a dead resolver can hang far longer.
+deadline=$(($(date +%s) + 60))
+until node -e "setTimeout(() => process.exit(1), 3000); require('dns').lookup('api.github.com', e => process.exit(e ? 1 : 0))" 2>/dev/null; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "[amia] No DNS after 60s, skipping updates. Starting server..."
+    exec "$@"
+  fi
+  sleep 2
+done
+
 echo "[amia] Updating yt-dlp..."
 yt-dlp -U 2>&1 || echo "[amia] yt-dlp update failed (non-fatal)"
 
